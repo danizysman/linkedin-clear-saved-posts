@@ -10,6 +10,14 @@
   "host_permissions": [
     "https://www.linkedin.com/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "LinkedIn Unsave Automator"

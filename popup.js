@@ -23,6 +23,15 @@ const elements = {
   exportStopBtn: document.getElementById('exportStopBtn'),
   downloadJsonBtn: document.getElementById('downloadJsonBtn'),
   useExportedBtn: document.getElementById('useExportedBtn'),
+  uploadRagBtn: document.getElementById('uploadRagBtn'),
+  cloudSyncDetails: document.getElementById('cloudSyncDetails'),
+  cloudConfigState: document.getElementById('cloudConfigState'),
+  cloudSyncForm: document.getElementById('cloudSyncForm'),
+  apiBaseUrl: document.getElementById('apiBaseUrl'),
+  ragApiKey: document.getElementById('ragApiKey'),
+  saveCloudBtn: document.getElementById('saveCloudBtn'),
+  testCloudBtn: document.getElementById('testCloudBtn'),
+  openOptionsBtn: document.getElementById('openOptionsBtn'),
   exportedCount: document.getElementById('exportedCount'),
   jsonFiles: document.getElementById('jsonFiles'),
   targetCount: document.getElementById('targetCount'),
@@ -47,6 +56,7 @@ const elements = {
 };
 
 let isRunningState = false;
+let activeCloudOp = null;
 let hasExportedPosts = false;
 
 function switchTab(tabName) {
@@ -100,6 +110,10 @@ function setStatusBadge(status) {
       elements.statusBadge.classList.add('badge-stopped');
       elements.statusBadge.textContent = 'Stopped';
       break;
+    case 'warning':
+      elements.statusBadge.classList.add('badge-stopped');
+      elements.statusBadge.textContent = 'Partial';
+      break;
     case 'error':
       elements.statusBadge.classList.add('badge-error');
       elements.statusBadge.textContent = 'Error';
@@ -111,14 +125,18 @@ function setStatusBadge(status) {
 }
 
 function syncButtonStates() {
-  elements.exportBtn.disabled = isRunningState;
+  const isBusy = isRunningState || activeCloudOp !== null;
+  elements.exportBtn.disabled = isBusy;
   elements.exportStopBtn.disabled = !isRunningState;
-  elements.startBtn.disabled = isRunningState;
+  elements.startBtn.disabled = isBusy;
   elements.stopBtn.disabled = !isRunningState;
-  elements.jsonFiles.disabled = isRunningState;
-  elements.clearHistoryBtn.disabled = isRunningState;
-  elements.downloadJsonBtn.disabled = isRunningState || !hasExportedPosts;
-  elements.useExportedBtn.disabled = isRunningState || !hasExportedPosts;
+  elements.jsonFiles.disabled = isBusy;
+  elements.clearHistoryBtn.disabled = isBusy;
+  elements.downloadJsonBtn.disabled = isBusy || !hasExportedPosts;
+  elements.useExportedBtn.disabled = isBusy || !hasExportedPosts;
+  elements.uploadRagBtn.disabled = isBusy || !hasExportedPosts;
+  elements.saveCloudBtn.disabled = isBusy;
+  elements.testCloudBtn.disabled = isBusy;
 }
 
 function setRunningState(isRunning) {
@@ -194,6 +212,28 @@ async function loadSettings() {
   if (data[STORAGE_KEYS.ACTIVE_TAB]) {
     switchTab(data[STORAGE_KEYS.ACTIVE_TAB]);
   }
+}
+
+function updateCloudConfigState(apiBaseUrl, ragApiKey) {
+  elements.cloudConfigState.className = 'cloud-config-state';
+  if (apiBaseUrl && ragApiKey) {
+    elements.cloudConfigState.classList.add('is-ready');
+    elements.cloudConfigState.textContent = 'Configured';
+  } else if (apiBaseUrl) {
+    elements.cloudConfigState.classList.add('is-partial');
+    elements.cloudConfigState.textContent = 'Key missing';
+  } else {
+    elements.cloudConfigState.textContent = 'Not configured';
+  }
+}
+
+async function loadCloudSettings() {
+  const { apiBaseUrl, ragApiKey } = await CloudSync.loadCloudConfig();
+  elements.apiBaseUrl.value = apiBaseUrl;
+  elements.ragApiKey.value = ragApiKey;
+  elements.apiBaseUrl.removeAttribute('aria-invalid');
+  elements.ragApiKey.removeAttribute('aria-invalid');
+  updateCloudConfigState(apiBaseUrl, ragApiKey);
 }
 
 function readSettingsFromUI() {
@@ -339,6 +379,187 @@ async function handleUseExportedAsTargets() {
   elements.statusMessage.textContent = `Loaded ${urns.length} exported URN(s) as unsave targets.`;
 }
 
+async function handleSaveCloudSettings(event) {
+  event.preventDefault();
+  if (isRunningState || activeCloudOp !== null) return;
+
+  elements.apiBaseUrl.removeAttribute('aria-invalid');
+  elements.ragApiKey.removeAttribute('aria-invalid');
+  activeCloudOp = 'save';
+  syncButtonStates();
+  setStatusBadge('running');
+  elements.statusMessage.textContent = 'Saving Cloud Sync settings...';
+
+  try {
+    const saved = await CloudSync.saveCloudConfig(
+      elements.apiBaseUrl.value,
+      elements.ragApiKey.value
+    );
+    elements.apiBaseUrl.value = saved.apiBaseUrl;
+    elements.ragApiKey.value = saved.ragApiKey;
+    updateCloudConfigState(saved.apiBaseUrl, saved.ragApiKey);
+
+    if (saved.ragApiKey) {
+      setStatusBadge('completed');
+      elements.statusMessage.textContent = 'Cloud Sync settings saved.';
+    } else {
+      setStatusBadge('idle');
+      elements.statusMessage.textContent = 'API Base URL saved. Add your RAG API Key.';
+    }
+  } catch (err) {
+    setStatusBadge('error');
+    elements.statusMessage.textContent = err?.message || 'Failed to save Cloud Sync settings.';
+    elements.apiBaseUrl.setAttribute('aria-invalid', 'true');
+    elements.apiBaseUrl.focus();
+  } finally {
+    activeCloudOp = null;
+    syncButtonStates();
+  }
+}
+
+async function handleTestCloudConnection() {
+  if (isRunningState || activeCloudOp !== null) return;
+
+  elements.apiBaseUrl.removeAttribute('aria-invalid');
+  elements.ragApiKey.removeAttribute('aria-invalid');
+  activeCloudOp = 'test';
+  syncButtonStates();
+  setStatusBadge('running');
+  elements.statusMessage.textContent = 'Testing RAG server connection...';
+
+  try {
+    const result = await CloudSync.testRagConnection(
+      elements.apiBaseUrl.value,
+      elements.ragApiKey.value
+    );
+
+    if (result.ok) {
+      try {
+        elements.apiBaseUrl.value = CloudSync.normalizeApiBaseUrl(elements.apiBaseUrl.value);
+      } catch {
+        // Keep input untouched if normalization unexpectedly fails.
+      }
+      setStatusBadge('completed');
+      elements.statusMessage.textContent = result.message;
+      return;
+    }
+
+    setStatusBadge('error');
+    elements.statusMessage.textContent = result.message;
+    let urlValid = true;
+    try {
+      CloudSync.normalizeApiBaseUrl(elements.apiBaseUrl.value);
+    } catch {
+      urlValid = false;
+    }
+    if (!urlValid) {
+      elements.apiBaseUrl.setAttribute('aria-invalid', 'true');
+      elements.apiBaseUrl.focus();
+    } else if (!elements.ragApiKey.value.trim() || result.status === 401 || result.status === 403) {
+      elements.ragApiKey.setAttribute('aria-invalid', 'true');
+      elements.ragApiKey.focus();
+    }
+  } finally {
+    activeCloudOp = null;
+    syncButtonStates();
+  }
+}
+
+function handleOpenOptions() {
+  if (typeof chrome.runtime?.openOptionsPage === 'function') {
+    chrome.runtime.openOptionsPage();
+  }
+}
+
+async function handleUploadToRag() {
+  if (isRunningState || activeCloudOp !== null) return;
+
+  elements.apiBaseUrl.removeAttribute('aria-invalid');
+  elements.ragApiKey.removeAttribute('aria-invalid');
+
+  let rawUrl = elements.apiBaseUrl.value;
+  let rawKey = elements.ragApiKey.value;
+  if (!rawUrl.trim() || !rawKey.trim()) {
+    const stored = await CloudSync.loadCloudConfig();
+    rawUrl = rawUrl.trim() || stored.apiBaseUrl;
+    rawKey = rawKey.trim() || stored.ragApiKey;
+  }
+
+  let normalizedUrl;
+  try {
+    normalizedUrl = CloudSync.normalizeApiBaseUrl(rawUrl);
+  } catch (err) {
+    elements.cloudSyncDetails.open = true;
+    elements.apiBaseUrl.setAttribute('aria-invalid', 'true');
+    elements.apiBaseUrl.focus();
+    setStatusBadge('error');
+    elements.statusMessage.textContent = err.message;
+    return;
+  }
+
+  const trimmedKey = rawKey.trim();
+  if (!trimmedKey) {
+    elements.cloudSyncDetails.open = true;
+    elements.ragApiKey.setAttribute('aria-invalid', 'true');
+    elements.ragApiKey.focus();
+    setStatusBadge('error');
+    elements.statusMessage.textContent = 'RAG API Key is required in Cloud Sync settings.';
+    return;
+  }
+
+  activeCloudOp = 'upload';
+  syncButtonStates();
+  setStatusBadge('running');
+  elements.statusMessage.textContent = 'Checking host permission...';
+
+  try {
+    const saved = await CloudSync.saveCloudConfig(normalizedUrl, trimmedKey);
+    elements.apiBaseUrl.value = saved.apiBaseUrl;
+    elements.ragApiKey.value = saved.ragApiKey;
+    updateCloudConfigState(saved.apiBaseUrl, saved.ragApiKey);
+
+    const data = await chrome.storage.local.get(STORAGE_KEYS.EXPORTED_POSTS);
+    const exportedPosts = Array.isArray(data[STORAGE_KEYS.EXPORTED_POSTS])
+      ? data[STORAGE_KEYS.EXPORTED_POSTS]
+      : [];
+
+    if (exportedPosts.length === 0) {
+      await refreshCounts();
+      setStatusBadge('error');
+      elements.statusMessage.textContent = 'No exported posts available to upload.';
+      return;
+    }
+
+    elements.statusMessage.textContent = `Uploading ${exportedPosts.length} post(s) to RAG...`;
+
+    const result = await CloudSync.uploadExportChunks(
+      saved.apiBaseUrl,
+      saved.ragApiKey,
+      exportedPosts,
+      ({ chunkIndex, totalChunks, uploadedPosts, totalPosts }) => {
+        if (totalChunks > 1) {
+          elements.statusMessage.textContent = `Uploading batch ${chunkIndex + 1}/${totalChunks} (${uploadedPosts}/${totalPosts} posts)...`;
+        }
+      }
+    );
+
+    if (result.failed_count === 0) {
+      setStatusBadge('completed');
+    } else if (result.new_count + result.updated_count + result.skipped_count > 0) {
+      setStatusBadge('warning');
+    } else {
+      setStatusBadge('error');
+    }
+    elements.statusMessage.textContent = result.summary;
+  } catch (err) {
+    setStatusBadge('error');
+    elements.statusMessage.textContent = err?.message || 'Upload to RAG failed.';
+  } finally {
+    activeCloudOp = null;
+    syncButtonStates();
+  }
+}
+
 async function handleStart() {
   const settings = await saveSettings();
   const data = await chrome.storage.local.get([
@@ -445,10 +666,16 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   ) {
     refreshCounts();
   }
+  if (
+    changes[CloudSync.STORAGE_KEYS.API_BASE_URL] ||
+    changes[CloudSync.STORAGE_KEYS.RAG_API_KEY]
+  ) {
+    loadCloudSettings();
+  }
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
-  await Promise.all([loadSettings(), refreshCounts()]);
+  await Promise.all([loadSettings(), loadCloudSettings(), refreshCounts()]);
   await syncWithContentScript();
 
   elements.tabExportBtn.addEventListener('click', () => switchTab('export'));
@@ -457,6 +684,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   elements.exportStopBtn.addEventListener('click', handleStop);
   elements.downloadJsonBtn.addEventListener('click', handleDownloadJson);
   elements.useExportedBtn.addEventListener('click', handleUseExportedAsTargets);
+  elements.uploadRagBtn.addEventListener('click', handleUploadToRag);
+  elements.cloudSyncForm.addEventListener('submit', handleSaveCloudSettings);
+  elements.testCloudBtn.addEventListener('click', handleTestCloudConnection);
+  elements.openOptionsBtn.addEventListener('click', handleOpenOptions);
+  elements.apiBaseUrl.addEventListener('input', () => elements.apiBaseUrl.removeAttribute('aria-invalid'));
+  elements.ragApiKey.addEventListener('input', () => elements.ragApiKey.removeAttribute('aria-invalid'));
   elements.jsonFiles.addEventListener('change', handleFileSelection);
   elements.maxPosts.addEventListener('change', saveSettings);
   elements.minDelay.addEventListener('change', saveSettings);

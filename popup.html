@@ -29,10 +29,56 @@
         <button id="exportStopBtn" class="btn btn-danger" type="button" disabled>Stop</button>
       </div>
 
-      <div class="row-2">
+      <div class="row-2 row-equal">
         <button id="downloadJsonBtn" class="btn btn-secondary" type="button" disabled>Download JSON</button>
         <button id="useExportedBtn" class="btn btn-secondary" type="button" disabled>Send to Unsave</button>
       </div>
+
+      <button id="uploadRagBtn" class="btn btn-primary btn-full" type="button" disabled>Upload to RAG</button>
+
+      <details id="cloudSyncDetails" class="cloud-sync-panel">
+        <summary class="cloud-sync-summary">
+          <span class="cloud-sync-title">Cloud Sync</span>
+          <span id="cloudConfigState" class="cloud-config-state">Not configured</span>
+        </summary>
+        <form id="cloudSyncForm" class="cloud-sync-body" novalidate>
+          <div class="field-group">
+            <label class="field-label" for="apiBaseUrl">API Base URL</label>
+            <input
+              type="url"
+              id="apiBaseUrl"
+              name="apiBaseUrl"
+              class="text-input"
+              placeholder="https://linkedin-rag-xyz.run.app"
+              autocomplete="url"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+            >
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ragApiKey">RAG API Key</label>
+            <input
+              type="password"
+              id="ragApiKey"
+              name="ragApiKey"
+              class="text-input"
+              placeholder="Bearer token"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+            >
+          </div>
+          <div class="cloud-sync-actions">
+            <button id="saveCloudBtn" class="btn btn-primary" type="submit">Save</button>
+            <button id="testCloudBtn" class="btn btn-secondary" type="button">Test Connection</button>
+            <button id="openOptionsBtn" class="btn btn-link" type="button">Options</button>
+          </div>
+        </form>
+      </details>
     </section>
 
     <section id="unsavePanel" class="card" role="tabpanel" hidden>
@@ -96,6 +142,7 @@
     </footer>
   </div>
 
+  <script src="cloud_sync.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
