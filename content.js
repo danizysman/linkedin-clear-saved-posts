@@ -10,6 +10,8 @@
   const MAX_EMPTY_SCROLL_ATTEMPTS = 5;
   const SCROLL_WAIT_MS = 3500;
   const MENU_TIMEOUT_MS = 4000;
+  const UNSAVE_MIN_DELAY_MS = 800;
+  const UNSAVE_MAX_DELAY_MS = 1500;
 
   const state = {
     status: 'idle',
@@ -21,7 +23,9 @@
       matched: 0,
       unsaved: 0,
       skipped: 0,
-      exported: 0
+      exported: 0,
+      duplicates: 0,
+      total: 0
     }
   };
 
@@ -464,7 +468,15 @@
     const maxPosts = Math.max(0, Number(config?.maxPosts) || 0);
     state.mode = 'export';
     state.shouldStop = false;
-    state.stats = { scanned: 0, matched: 0, unsaved: 0, skipped: 0, exported: 0 };
+    state.stats = {
+      scanned: 0,
+      matched: 0,
+      unsaved: 0,
+      skipped: 0,
+      exported: 0,
+      duplicates: 0,
+      total: 0
+    };
 
     emitProgress('running', 'Exporting saved posts from page...');
     log(`Started Export, maxPosts=${maxPosts || 'unlimited'}`);
@@ -504,7 +516,13 @@
         state.stats.scanned += 1;
 
         const urn = extractCardUrn(card);
-        if (!urn || seenUrns.has(urn)) {
+        if (!urn) {
+          state.stats.skipped += 1;
+          emitProgress('running');
+          continue;
+        }
+        if (seenUrns.has(urn)) {
+          state.stats.duplicates += 1;
           state.stats.skipped += 1;
           emitProgress('running');
           continue;
@@ -542,14 +560,19 @@
       return;
     }
 
-    const maxPosts = Math.max(1, Number(config?.maxPosts) || 25);
-    const minDelayMs = Number(config?.minDelayMs) || 800;
-    const maxDelayMs = Number(config?.maxDelayMs) || 1500;
     const dryRun = Boolean(config?.dryRun);
 
     state.mode = 'unsave';
     state.shouldStop = false;
-    state.stats = { scanned: 0, matched: 0, unsaved: 0, skipped: 0, exported: 0 };
+    state.stats = {
+      scanned: 0,
+      matched: 0,
+      unsaved: 0,
+      skipped: 0,
+      exported: 0,
+      duplicates: 0,
+      total: 0
+    };
 
     const stored = await chrome.storage.local.get([
       STORAGE_KEYS.TARGET_URNS,
@@ -568,11 +591,19 @@
       return;
     }
 
+    const queuedTotal = Array.from(targetSet).filter((urn) => !unsavedSet.has(urn)).length;
+    state.stats.total = queuedTotal;
+
+    if (queuedTotal === 0) {
+      emitProgress('completed', 'All target URNs are already in your unsaved history.');
+      return;
+    }
+
     emitProgress(
       'running',
       dryRun ? 'Dry Run active: scanning saved posts...' : 'Live mode active: scanning saved posts...'
     );
-    log(`Started (${dryRun ? 'Dry Run' : 'Live'}), maxPosts=${maxPosts}, targets=${targetSet.size}`);
+    log(`Started (${dryRun ? 'Dry Run' : 'Live'}), queued=${queuedTotal}, targets=${targetSet.size}`);
 
     const processedCards = new WeakSet();
     const processedUrns = new Set();
@@ -585,7 +616,10 @@
       if (newCards.length === 0) {
         emptyScrollAttempts += 1;
         if (emptyScrollAttempts > MAX_EMPTY_SCROLL_ATTEMPTS) {
-          emitProgress('completed', 'Finished: no more saved posts loaded.');
+          const finishMessage = dryRun
+            ? `Dry Run finished: matched ${state.stats.matched} of ${queuedTotal} post(s).`
+            : `Finished: unsaved ${state.stats.unsaved} of ${queuedTotal} post(s).`;
+          emitProgress('completed', finishMessage);
           log(`Stopping: no new cards loaded after ${MAX_EMPTY_SCROLL_ATTEMPTS} attempts.`);
           break;
         }
@@ -627,9 +661,9 @@
           log(`[Dry Run] Matched ${urn}`);
           emitProgress('running', `[Dry Run] Highlighted ${urn}`);
 
-          if (state.stats.matched >= maxPosts) {
-            emitProgress('completed', `Dry Run reached max posts (${maxPosts}).`);
-            log(`Dry Run reached maxPosts (${maxPosts}).`);
+          if (state.stats.matched >= queuedTotal) {
+            emitProgress('completed', `Dry Run completed: matched ${state.stats.matched} of ${queuedTotal} post(s).`);
+            log(`Dry Run matched all ${queuedTotal} queued target(s).`);
             return;
           }
           continue;
@@ -660,16 +694,16 @@
         unsavedSet.add(urn);
         await appendUnsavedUrn(urn);
         state.stats.unsaved += 1;
-        log(`Unsaved ${urn} (${state.stats.unsaved}/${maxPosts})`);
-        emitProgress('running', `Unsaved ${urn} (${state.stats.unsaved}/${maxPosts})`);
+        log(`Unsaved ${urn} (${state.stats.unsaved}/${queuedTotal})`);
+        emitProgress('running', `Unsaved ${urn} (${state.stats.unsaved}/${queuedTotal})`);
 
-        if (state.stats.unsaved >= maxPosts) {
-          emitProgress('completed', `Completed: reached max posts per run (${maxPosts}).`);
-          log(`Reached maxPosts (${maxPosts}).`);
+        if (state.stats.unsaved >= queuedTotal) {
+          emitProgress('completed', `Completed: unsaved ${state.stats.unsaved} of ${queuedTotal} post(s).`);
+          log(`Unsaved all ${queuedTotal} queued target(s).`);
           return;
         }
 
-        const delayMs = randomDelayMs(minDelayMs, maxDelayMs);
+        const delayMs = randomDelayMs(UNSAVE_MIN_DELAY_MS, UNSAVE_MAX_DELAY_MS);
         await sleepInterruptible(delayMs);
       }
 

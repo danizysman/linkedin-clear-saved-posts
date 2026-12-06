@@ -7,11 +7,7 @@ const STORAGE_KEYS = {
 };
 
 const DEFAULT_SETTINGS = {
-  maxPosts: 25,
-  minDelay: 0.8,
-  maxDelay: 1.5,
-  dryRun: false,
-  settingsVersion: 2
+  dryRun: false
 };
 
 const elements = {
@@ -29,17 +25,14 @@ const elements = {
   cloudSyncForm: document.getElementById('cloudSyncForm'),
   apiBaseUrl: document.getElementById('apiBaseUrl'),
   ragApiKey: document.getElementById('ragApiKey'),
+  toggleKeyBtn: document.getElementById('toggleKeyBtn'),
   saveCloudBtn: document.getElementById('saveCloudBtn'),
   testCloudBtn: document.getElementById('testCloudBtn'),
-  openOptionsBtn: document.getElementById('openOptionsBtn'),
   exportedCount: document.getElementById('exportedCount'),
   jsonFiles: document.getElementById('jsonFiles'),
   targetCount: document.getElementById('targetCount'),
   historyCount: document.getElementById('historyCount'),
   remainingCount: document.getElementById('remainingCount'),
-  maxPosts: document.getElementById('maxPosts'),
-  minDelay: document.getElementById('minDelay'),
-  maxDelay: document.getElementById('maxDelay'),
   dryRun: document.getElementById('dryRun'),
   startBtn: document.getElementById('startBtn'),
   stopBtn: document.getElementById('stopBtn'),
@@ -47,9 +40,14 @@ const elements = {
   clearWarning: document.getElementById('clearWarning'),
   confirmClearBtn: document.getElementById('confirmClearBtn'),
   cancelClearBtn: document.getElementById('cancelClearBtn'),
-  scannedCount: document.getElementById('scannedCount'),
-  matchedCount: document.getElementById('matchedCount'),
+  exportProgressLine: document.getElementById('exportProgressLine'),
+  footerExportedCount: document.getElementById('footerExportedCount'),
+  footerExportedLabel: document.getElementById('footerExportedLabel'),
+  duplicateWarning: document.getElementById('duplicateWarning'),
+  unsaveProgressLine: document.getElementById('unsaveProgressLine'),
   unsavedCount: document.getElementById('unsavedCount'),
+  unsaveTotalCount: document.getElementById('unsaveTotalCount'),
+  unsaveSkippedBadge: document.getElementById('unsaveSkippedBadge'),
   skippedCount: document.getElementById('skippedCount'),
   statusBadge: document.getElementById('statusBadge'),
   statusMessage: document.getElementById('statusMessage')
@@ -58,16 +56,49 @@ const elements = {
 let isRunningState = false;
 let activeCloudOp = null;
 let hasExportedPosts = false;
+let activeTabName = 'export';
+let currentExportedCount = 0;
+let currentDuplicateCount = 0;
+let currentRemainingCount = 0;
+let lastUnsaveStats = { unsaved: 0, skipped: 0, total: 0 };
+
+function renderFooterMetrics() {
+  const isExport = activeTabName !== 'unsave';
+  elements.exportProgressLine.hidden = !isExport;
+  elements.unsaveProgressLine.hidden = isExport;
+
+  elements.footerExportedCount.textContent = String(currentExportedCount);
+  elements.footerExportedLabel.textContent = currentExportedCount === 1 ? 'post' : 'posts';
+
+  const showDupWarning = isExport && currentDuplicateCount > 0;
+  elements.duplicateWarning.hidden = !showDupWarning;
+  if (showDupWarning) {
+    const noun = currentDuplicateCount === 1 ? 'post' : 'posts';
+    elements.duplicateWarning.textContent = `Warning: ${currentDuplicateCount} duplicate ${noun} skipped during scraping.`;
+  } else {
+    elements.duplicateWarning.textContent = '';
+  }
+
+  const totalForRun = lastUnsaveStats.total > 0 ? lastUnsaveStats.total : currentRemainingCount;
+  elements.unsavedCount.textContent = String(lastUnsaveStats.unsaved);
+  elements.unsaveTotalCount.textContent = String(totalForRun);
+
+  const showSkipped = lastUnsaveStats.skipped > 0;
+  elements.unsaveSkippedBadge.hidden = !showSkipped;
+  elements.skippedCount.textContent = String(lastUnsaveStats.skipped);
+}
 
 function switchTab(tabName) {
   const isExport = tabName !== 'unsave';
+  activeTabName = isExport ? 'export' : 'unsave';
   elements.tabExportBtn.classList.toggle('active', isExport);
   elements.tabUnsaveBtn.classList.toggle('active', !isExport);
   elements.tabExportBtn.setAttribute('aria-selected', String(isExport));
   elements.tabUnsaveBtn.setAttribute('aria-selected', String(!isExport));
   elements.exportPanel.hidden = !isExport;
   elements.unsavePanel.hidden = isExport;
-  chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_TAB]: isExport ? 'export' : 'unsave' });
+  renderFooterMetrics();
+  chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_TAB]: activeTabName });
 }
 
 function extractPostUrns(node, found = new Set()) {
@@ -144,16 +175,41 @@ function setRunningState(isRunning) {
   syncButtonStates();
 }
 
-function updateProgressUI(stats = {}, status, message) {
-  elements.scannedCount.textContent = String(stats.scanned ?? 0);
-  elements.matchedCount.textContent = String(stats.matched ?? 0);
-  elements.unsavedCount.textContent = String(stats.unsaved ?? 0);
-  elements.skippedCount.textContent = String(stats.skipped ?? 0);
-
-  if (typeof stats.exported === 'number' && stats.exported > 0) {
-    elements.exportedCount.textContent = String(stats.exported);
-    hasExportedPosts = true;
+function updateProgressUI(stats = {}, status, message, mode) {
+  if (mode === 'export') {
+    if (typeof stats.exported === 'number') {
+      currentExportedCount = stats.exported;
+      elements.exportedCount.textContent = String(currentExportedCount);
+      hasExportedPosts = currentExportedCount > 0;
+    }
+    if (typeof stats.duplicates === 'number') {
+      currentDuplicateCount = stats.duplicates;
+    }
+  } else if (mode === 'unsave') {
+    lastUnsaveStats = {
+      unsaved: Number(stats.unsaved ?? 0),
+      skipped: Number(stats.skipped ?? 0),
+      total: Number(stats.total ?? 0)
+    };
+  } else {
+    if (typeof stats.exported === 'number' && stats.exported > 0) {
+      currentExportedCount = stats.exported;
+      elements.exportedCount.textContent = String(currentExportedCount);
+      hasExportedPosts = true;
+    }
+    if (typeof stats.duplicates === 'number') {
+      currentDuplicateCount = stats.duplicates;
+    }
+    if (typeof stats.unsaved === 'number' || typeof stats.skipped === 'number' || typeof stats.total === 'number') {
+      lastUnsaveStats = {
+        unsaved: Number(stats.unsaved ?? 0),
+        skipped: Number(stats.skipped ?? 0),
+        total: Number(stats.total ?? 0)
+      };
+    }
   }
+
+  renderFooterMetrics();
 
   if (status) {
     setStatusBadge(status);
@@ -179,39 +235,25 @@ async function refreshCounts() {
   const exportedPosts = Array.isArray(data[STORAGE_KEYS.EXPORTED_POSTS]) ? data[STORAGE_KEYS.EXPORTED_POSTS] : [];
 
   const unsavedSet = new Set(unsavedUrns);
-  const remaining = targetUrns.filter((urn) => !unsavedSet.has(urn)).length;
+  currentRemainingCount = targetUrns.filter((urn) => !unsavedSet.has(urn)).length;
+  currentExportedCount = exportedPosts.length;
 
   elements.targetCount.textContent = String(targetUrns.length);
   elements.historyCount.textContent = String(unsavedUrns.length);
-  elements.remainingCount.textContent = String(remaining);
-  elements.exportedCount.textContent = String(exportedPosts.length);
+  elements.remainingCount.textContent = String(currentRemainingCount);
+  elements.exportedCount.textContent = String(currentExportedCount);
 
-  hasExportedPosts = exportedPosts.length > 0;
+  hasExportedPosts = currentExportedCount > 0;
+  renderFooterMetrics();
   syncButtonStates();
 }
 
 async function loadSettings() {
   const data = await chrome.storage.local.get([STORAGE_KEYS.SETTINGS, STORAGE_KEYS.ACTIVE_TAB]);
   const stored = data[STORAGE_KEYS.SETTINGS] || {};
-  const settings = { ...DEFAULT_SETTINGS, ...stored };
+  elements.dryRun.checked = Boolean(stored.dryRun);
 
-  if ((stored.settingsVersion ?? 1) < DEFAULT_SETTINGS.settingsVersion) {
-    if (stored.minDelay === 2.5 && stored.maxDelay === 4.5) {
-      settings.minDelay = DEFAULT_SETTINGS.minDelay;
-      settings.maxDelay = DEFAULT_SETTINGS.maxDelay;
-    }
-    settings.settingsVersion = DEFAULT_SETTINGS.settingsVersion;
-    await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: settings });
-  }
-
-  elements.maxPosts.value = String(settings.maxPosts);
-  elements.minDelay.value = String(settings.minDelay);
-  elements.maxDelay.value = String(settings.maxDelay);
-  elements.dryRun.checked = Boolean(settings.dryRun);
-
-  if (data[STORAGE_KEYS.ACTIVE_TAB]) {
-    switchTab(data[STORAGE_KEYS.ACTIVE_TAB]);
-  }
+  switchTab(data[STORAGE_KEYS.ACTIVE_TAB] || 'export');
 }
 
 function updateCloudConfigState(apiBaseUrl, ragApiKey) {
@@ -234,29 +276,15 @@ async function loadCloudSettings() {
   elements.apiBaseUrl.removeAttribute('aria-invalid');
   elements.ragApiKey.removeAttribute('aria-invalid');
   updateCloudConfigState(apiBaseUrl, ragApiKey);
+  if (!apiBaseUrl || !ragApiKey) {
+    elements.cloudSyncDetails.open = true;
+  }
 }
 
 function readSettingsFromUI() {
-  const maxPosts = Math.max(1, parseInt(elements.maxPosts.value, 10) || DEFAULT_SETTINGS.maxPosts);
-  let minDelay = parseFloat(elements.minDelay.value);
-  let maxDelay = parseFloat(elements.maxDelay.value);
-
-  if (Number.isNaN(minDelay) || minDelay < 0.2) minDelay = DEFAULT_SETTINGS.minDelay;
-  if (Number.isNaN(maxDelay) || maxDelay < minDelay) maxDelay = Math.max(minDelay, DEFAULT_SETTINGS.maxDelay);
-
-  const settings = {
-    maxPosts,
-    minDelay,
-    maxDelay,
-    dryRun: elements.dryRun.checked,
-    settingsVersion: DEFAULT_SETTINGS.settingsVersion
+  return {
+    dryRun: elements.dryRun.checked
   };
-
-  elements.maxPosts.value = String(settings.maxPosts);
-  elements.minDelay.value = String(settings.minDelay);
-  elements.maxDelay.value = String(settings.maxDelay);
-
-  return settings;
 }
 
 async function saveSettings() {
@@ -307,7 +335,7 @@ async function syncWithContentScript() {
       if (response.status === 'running' && response.mode) {
         switchTab(response.mode === 'export' ? 'export' : 'unsave');
       }
-      updateProgressUI(response.stats, response.status, response.message);
+      updateProgressUI(response.stats, response.status, response.message, response.mode);
     }
   } catch {
     // Content script is not active on the current tab; keep default idle UI.
@@ -323,13 +351,14 @@ async function handleExport() {
   }
 
   try {
+    currentDuplicateCount = 0;
+    renderFooterMetrics();
     setRunningState(true);
     setStatusBadge('running');
     elements.statusMessage.textContent = 'Scraping saved posts on active tab...';
 
     await chrome.tabs.sendMessage(tab.id, {
-      type: 'START_EXPORT',
-      config: { maxPosts: 0 }
+      type: 'START_EXPORT'
     });
   } catch {
     setRunningState(false);
@@ -465,10 +494,15 @@ async function handleTestCloudConnection() {
   }
 }
 
-function handleOpenOptions() {
-  if (typeof chrome.runtime?.openOptionsPage === 'function') {
-    chrome.runtime.openOptionsPage();
-  }
+function handleToggleKeyVisibility() {
+  const isMasked = elements.ragApiKey.type === 'password';
+  elements.ragApiKey.type = isMasked ? 'text' : 'password';
+  elements.toggleKeyBtn.setAttribute('aria-pressed', String(isMasked));
+  elements.toggleKeyBtn.setAttribute(
+    'aria-label',
+    isMasked ? 'Hide RAG API Key' : 'Show RAG API Key'
+  );
+  elements.toggleKeyBtn.textContent = isMasked ? 'Hide' : 'Show';
 }
 
 async function handleUploadToRag() {
@@ -590,6 +624,8 @@ async function handleStart() {
   }
 
   try {
+    lastUnsaveStats = { unsaved: 0, skipped: 0, total: remaining };
+    renderFooterMetrics();
     setRunningState(true);
     setStatusBadge('running');
     elements.statusMessage.textContent = settings.dryRun
@@ -599,9 +635,6 @@ async function handleStart() {
     await chrome.tabs.sendMessage(tab.id, {
       type: 'START_UNSAVE',
       config: {
-        maxPosts: settings.maxPosts,
-        minDelayMs: Math.round(settings.minDelay * 1000),
-        maxDelayMs: Math.round(settings.maxDelay * 1000),
         dryRun: settings.dryRun
       }
     });
@@ -644,8 +677,10 @@ async function handleConfirmClear() {
   elements.jsonFiles.value = '';
   elements.clearWarning.hidden = true;
   await Promise.all([loadSettings(), refreshCounts()]);
+  currentDuplicateCount = 0;
+  lastUnsaveStats = { unsaved: 0, skipped: 0, total: 0 };
   updateProgressUI(
-    { scanned: 0, matched: 0, unsaved: 0, skipped: 0, exported: 0 },
+    { unsaved: 0, skipped: 0, exported: 0, duplicates: 0, total: 0 },
     'idle',
     'Cleared all exported posts, target URNs, and unsaved history.'
   );
@@ -653,7 +688,7 @@ async function handleConfirmClear() {
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === 'PROGRESS') {
-    updateProgressUI(message.stats, message.status, message.message);
+    updateProgressUI(message.stats, message.status, message.message, message.mode);
   }
 });
 
@@ -687,13 +722,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   elements.uploadRagBtn.addEventListener('click', handleUploadToRag);
   elements.cloudSyncForm.addEventListener('submit', handleSaveCloudSettings);
   elements.testCloudBtn.addEventListener('click', handleTestCloudConnection);
-  elements.openOptionsBtn.addEventListener('click', handleOpenOptions);
+  elements.toggleKeyBtn.addEventListener('click', handleToggleKeyVisibility);
   elements.apiBaseUrl.addEventListener('input', () => elements.apiBaseUrl.removeAttribute('aria-invalid'));
   elements.ragApiKey.addEventListener('input', () => elements.ragApiKey.removeAttribute('aria-invalid'));
   elements.jsonFiles.addEventListener('change', handleFileSelection);
-  elements.maxPosts.addEventListener('change', saveSettings);
-  elements.minDelay.addEventListener('change', saveSettings);
-  elements.maxDelay.addEventListener('change', saveSettings);
   elements.dryRun.addEventListener('change', saveSettings);
   elements.startBtn.addEventListener('click', handleStart);
   elements.stopBtn.addEventListener('click', handleStop);

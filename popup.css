@@ -32,24 +32,6 @@ body {
   background: var(--bg);
 }
 
-body.options-page {
-  width: 100%;
-  min-width: 340px;
-  max-width: 520px;
-  margin: 0 auto;
-}
-
-.options-container {
-  padding: 16px;
-  gap: 12px;
-}
-
-.options-intro {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
 .container {
   padding: 10px 12px;
   display: flex;
@@ -197,33 +179,6 @@ body.options-page {
   color: var(--text);
 }
 
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 2px;
-  border-top: 1px solid #eef1f4;
-}
-
-.inline-field {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.inline-field input[type="number"] {
-  width: 50px;
-  padding: 4px 5px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  font-size: 12px;
-  color: var(--text);
-  text-align: right;
-}
-
 .checkbox-row {
   display: flex;
   align-items: center;
@@ -319,8 +274,26 @@ body.options-page {
   font-variant-numeric: tabular-nums;
 }
 
+.progress-line[hidden] {
+  display: none;
+}
+
 .progress-line strong {
   color: var(--text);
+}
+
+.footer-warning {
+  background: var(--warn-bg);
+  border: 1px solid #f2d08a;
+  color: var(--warn-text);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.footer-warning[hidden] {
+  display: none;
 }
 
 .status-message {
@@ -409,20 +382,6 @@ body.options-page {
   color: var(--text);
 }
 
-.field-hint {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.35;
-}
-
-.field-hint code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10.5px;
-  background: #eef1f4;
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-
 .text-input {
   width: 100%;
   padding: 6px 8px;
@@ -450,55 +409,7 @@ body.options-page {
 
 .cloud-sync-actions {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   gap: 6px;
   align-items: center;
-}
-
-.options-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.btn-link {
-  background: transparent;
-  color: var(--primary);
-  padding: 7px 6px;
-}
-
-.btn-link:hover:not(:disabled) {
-  background: #edf3f8;
-}
-
-.connection-status {
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 8px 10px;
-  border-radius: 6px;
-  overflow-wrap: anywhere;
-}
-
-.connection-status:empty {
-  display: none;
-}
-
-.connection-status.status-info {
-  background: var(--running-bg);
-  color: var(--running-text);
-}
-
-.connection-status.status-success {
-  background: var(--success-bg);
-  color: var(--success-text);
-}
-
-.connection-status.status-warn {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-}
-
-.connection-status.status-error {
-  background: var(--error-bg);
-  color: var(--error-text);
 }
