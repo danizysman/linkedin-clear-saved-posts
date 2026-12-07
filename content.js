@@ -113,7 +113,7 @@
   }
 
   function findSavedPostCards() {
-    const candidates = new Set();
+    const candidates = new Map();
     const primarySelectors = [
       'main ul > li',
       '.reusable-search__entity-result-list > li',
@@ -124,13 +124,23 @@
     for (const selector of primarySelectors) {
       const nodes = document.querySelectorAll(selector);
       for (const node of nodes) {
-        if (extractCardUrn(node)) {
-          candidates.add(node);
+        if (candidates.has(node)) continue;
+        const urn = extractCardUrn(node);
+        if (urn) {
+          candidates.set(node, urn);
         }
       }
     }
 
-    return Array.from(candidates);
+    const entries = Array.from(candidates.entries());
+    return entries
+      .filter(
+        ([node, urn]) =>
+          !entries.some(
+            ([other, otherUrn]) => other !== node && otherUrn === urn && other.contains(node)
+          )
+      )
+      .map(([node]) => node);
   }
 
   function extractDateFromActivityUrn(urn) {
@@ -482,9 +492,15 @@
     log(`Started Export, maxPosts=${maxPosts || 'unlimited'}`);
 
     const processedCards = new WeakSet();
-    const seenUrns = new Set();
+    const priorUrns = new Set();
     const exportedPosts = [];
     let emptyScrollAttempts = 0;
+
+    async function completeExport(message) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.EXPORTED_POSTS]: exportedPosts });
+      emitProgress('completed', message);
+      log(message);
+    }
 
     while (!state.shouldStop) {
       const cards = findSavedPostCards();
@@ -493,9 +509,7 @@
       if (newCards.length === 0) {
         emptyScrollAttempts += 1;
         if (emptyScrollAttempts > MAX_EMPTY_SCROLL_ATTEMPTS) {
-          await chrome.storage.local.set({ [STORAGE_KEYS.EXPORTED_POSTS]: exportedPosts });
-          emitProgress('completed', `Export finished: ${exportedPosts.length} post(s) collected.`);
-          log(`Export finished: ${exportedPosts.length} post(s) collected.`);
+          await completeExport(`Export finished: ${exportedPosts.length} post(s) collected.`);
           return;
         }
 
@@ -507,7 +521,7 @@
         continue;
       }
 
-      emptyScrollAttempts = 0;
+      const passUrns = new Set();
 
       for (const card of newCards) {
         if (state.shouldStop) break;
@@ -521,30 +535,47 @@
           emitProgress('running');
           continue;
         }
-        if (seenUrns.has(urn)) {
+        if (priorUrns.has(urn)) {
+          state.stats.skipped += 1;
+          emitProgress('running');
+          continue;
+        }
+        if (passUrns.has(urn)) {
           state.stats.duplicates += 1;
           state.stats.skipped += 1;
           emitProgress('running');
           continue;
         }
 
-        seenUrns.add(urn);
+        passUrns.add(urn);
         exportedPosts.push(extractCardData(card, urn));
         state.stats.exported = exportedPosts.length;
         emitProgress('running', `Exported ${exportedPosts.length} post(s)...`);
 
         if (maxPosts > 0 && exportedPosts.length >= maxPosts) {
-          await chrome.storage.local.set({ [STORAGE_KEYS.EXPORTED_POSTS]: exportedPosts });
-          emitProgress('completed', `Export reached max posts (${maxPosts}).`);
-          log(`Export reached maxPosts (${maxPosts}).`);
+          await completeExport(`Export reached max posts (${maxPosts}).`);
           return;
         }
       }
 
-      await chrome.storage.local.set({ [STORAGE_KEYS.EXPORTED_POSTS]: exportedPosts });
+      for (const urn of passUrns) {
+        priorUrns.add(urn);
+      }
+
+      if (passUrns.size > 0) {
+        emptyScrollAttempts = 0;
+        await chrome.storage.local.set({ [STORAGE_KEYS.EXPORTED_POSTS]: exportedPosts });
+      } else {
+        emptyScrollAttempts += 1;
+        if (emptyScrollAttempts > MAX_EMPTY_SCROLL_ATTEMPTS) {
+          await completeExport(`Export finished: ${exportedPosts.length} post(s) collected.`);
+          return;
+        }
+      }
+
       if (state.shouldStop) break;
 
-      await loadMoreSavedPosts(processedCards, 1);
+      await loadMoreSavedPosts(processedCards, passUrns.size > 0 ? 1 : emptyScrollAttempts);
     }
 
     if (state.shouldStop) {
