@@ -47,12 +47,19 @@ The footer displays live progress as `Unsaved X of Y` and shows the skipped coun
 Once your RAG server is running, connect the extension:
 
 1. Open the extension popup on the **Export** tab and expand **Cloud Sync**.
-2. Enter your **API Base URL**, such as `https://linkedin-rag-xyz.run.app` or `http://localhost:8080`.
+2. Enter your **API Base URL**, such as `https://<your-service>.run.app` or `http://localhost:8080`.
 3. Enter your **RAG API Key** matching `RAG_API_KEY` on your server. Click **Show** to verify the token characters, then click **Hide** to mask the input again.
 4. Click **Save** and approve the Chrome host permission prompt for your server URL.
 5. Click **Test Connection**.
 
 The badge turns green with **Completed**, the status line displays `Connected! API key verified.`, and the **Cloud Sync** header shows `Configured`. After running **Scrape Saved Posts**, click **Upload to RAG** to send your posts to `POST /v1/exports` and view the ingestion summary (`+N new · N updated · N skipped · N failed`).
+
+## Privacy & Security
+
+- **Local-only by default.** Scraping, JSON downloads, and unsaving run inside your active Chrome session. Collected posts (`exportedPosts`), queued targets (`targetUrns`), and unsaved history (`unsavedUrns`) stay in `chrome.storage.local` on your machine.
+- **No tracking or third-party analytics.** The extension contains zero telemetry, ads, or external SDKs. It injects `content.js` only on `https://www.linkedin.com/my-items/saved-posts/*`.
+- **Optional self-hosted Cloud Sync.** Data leaves your browser only when you configure **Cloud Sync** and click **Test Connection** or **Upload to RAG**. Remote API URLs require `https://`; plaintext `http://` is restricted to `localhost` and `127.0.0.1` for local development.
+- **On-demand permissions and local credentials.** Chrome asks for host permission only for the server origin you save (`optional_host_permissions`). Your `ragApiKey` Bearer token is stored in `chrome.storage.local` and sent only to your configured `apiBaseUrl`.
 
 ## Inspect logs in DevTools
 

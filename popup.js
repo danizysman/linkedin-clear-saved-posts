@@ -101,23 +101,33 @@ function switchTab(tabName) {
   chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_TAB]: activeTabName });
 }
 
-function extractPostUrns(node, found = new Set()) {
-  if (!node) return found;
+function extractPostUrns(rootNode, found = new Set()) {
+  if (!rootNode || typeof rootNode !== 'object') return found;
 
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      extractPostUrns(item, found);
+  const stack = [rootNode];
+  const visited = new WeakSet();
+
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object' || visited.has(node)) continue;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i -= 1) {
+        const item = node[i];
+        if (item && typeof item === 'object') {
+          stack.push(item);
+        }
+      }
+      continue;
     }
-    return found;
-  }
 
-  if (typeof node === 'object') {
     if (typeof node.post_urn === 'string' && node.post_urn.trim()) {
       found.add(node.post_urn.trim());
     }
     for (const value of Object.values(node)) {
       if (value && typeof value === 'object') {
-        extractPostUrns(value, found);
+        stack.push(value);
       }
     }
   }
@@ -176,37 +186,26 @@ function setRunningState(isRunning) {
 }
 
 function updateProgressUI(stats = {}, status, message, mode) {
-  if (mode === 'export') {
-    if (typeof stats.exported === 'number') {
-      currentExportedCount = stats.exported;
-      elements.exportedCount.textContent = String(currentExportedCount);
-      hasExportedPosts = currentExportedCount > 0;
-    }
-    if (typeof stats.duplicates === 'number') {
-      currentDuplicateCount = stats.duplicates;
-    }
-  } else if (mode === 'unsave') {
+  const applyExportStats = mode === 'export' || (!mode && typeof stats.exported === 'number' && stats.exported > 0);
+  if (applyExportStats && typeof stats.exported === 'number') {
+    currentExportedCount = stats.exported;
+    elements.exportedCount.textContent = String(currentExportedCount);
+    hasExportedPosts = currentExportedCount > 0;
+  }
+  if ((mode === 'export' || !mode) && typeof stats.duplicates === 'number') {
+    currentDuplicateCount = stats.duplicates;
+  }
+
+  const hasUnsaveCounts =
+    typeof stats.unsaved === 'number' ||
+    typeof stats.skipped === 'number' ||
+    typeof stats.total === 'number';
+  if (mode === 'unsave' || (!mode && hasUnsaveCounts)) {
     lastUnsaveStats = {
       unsaved: Number(stats.unsaved ?? 0),
       skipped: Number(stats.skipped ?? 0),
       total: Number(stats.total ?? 0)
     };
-  } else {
-    if (typeof stats.exported === 'number' && stats.exported > 0) {
-      currentExportedCount = stats.exported;
-      elements.exportedCount.textContent = String(currentExportedCount);
-      hasExportedPosts = true;
-    }
-    if (typeof stats.duplicates === 'number') {
-      currentDuplicateCount = stats.duplicates;
-    }
-    if (typeof stats.unsaved === 'number' || typeof stats.skipped === 'number' || typeof stats.total === 'number') {
-      lastUnsaveStats = {
-        unsaved: Number(stats.unsaved ?? 0),
-        skipped: Number(stats.skipped ?? 0),
-        total: Number(stats.total ?? 0)
-      };
-    }
   }
 
   renderFooterMetrics();

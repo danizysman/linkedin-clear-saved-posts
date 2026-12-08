@@ -22,7 +22,11 @@
     }
 
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      throw new Error('API Base URL must use https:// or http://.');
+      throw new Error('API Base URL must use https:// (or http:// for localhost/127.0.0.1).');
+    }
+    const isLocalhost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    if (url.protocol === 'http:' && !isLocalhost) {
+      throw new Error('Remote API Base URLs must use https:// (http:// is only allowed for localhost or 127.0.0.1).');
     }
     if (url.username || url.password) {
       throw new Error('API Base URL must not include embedded credentials.');
@@ -56,7 +60,7 @@
       return Boolean(granted);
     } catch (err) {
       throw new Error(
-        `Cannot request host permission for ${pattern}: ${err?.message || 'unsupported origin. Use https:// or http://localhost.'}`
+        `Cannot request host permission for ${pattern}: ${err?.message || 'unsupported origin. Use https://, http://localhost, or http://127.0.0.1.'}`
       );
     }
   }

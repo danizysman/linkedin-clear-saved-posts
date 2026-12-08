@@ -9,6 +9,12 @@
   const UNSAVE_LABELS = ['unsave', 'dejar de guardar'];
   const MAX_EMPTY_SCROLL_ATTEMPTS = 5;
   const SCROLL_WAIT_MS = 3500;
+  const SCROLL_SPINNER_GRACE_MS = 2000;
+  const SCROLL_POLL_STEP_MS = 250;
+  const SCROLL_BACKSTEP_PX = -300;
+  const SCROLL_SETTLE_MS = 150;
+  const SHOW_MORE_CLICK_DELAY_MS = 200;
+  const PRE_CLICK_SCROLL_DELAY_MS = 300;
   const MENU_TIMEOUT_MS = 4000;
   const UNSAVE_MIN_DELAY_MS = 800;
   const UNSAVE_MAX_DELAY_MS = 1500;
@@ -438,25 +444,24 @@
     const showMoreBtn = findShowMoreButton();
     if (showMoreBtn) {
       showMoreBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      await sleepInterruptible(200);
+      await sleepInterruptible(SHOW_MORE_CLICK_DELAY_MS);
       if (state.shouldStop) return false;
       showMoreBtn.click();
       log('Clicked "Show more results" button.');
     } else {
       if (attempt >= 2) {
-        window.scrollBy({ top: -300, behavior: 'instant' });
-        await sleepInterruptible(150);
+        window.scrollBy({ top: SCROLL_BACKSTEP_PX, behavior: 'instant' });
+        await sleepInterruptible(SCROLL_SETTLE_MS);
       }
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
     }
 
-    const step = 250;
     let elapsed = 0;
-    const maxWait = isFeedLoading() ? SCROLL_WAIT_MS + 2000 : SCROLL_WAIT_MS;
+    const maxWait = isFeedLoading() ? SCROLL_WAIT_MS + SCROLL_SPINNER_GRACE_MS : SCROLL_WAIT_MS;
 
     while (elapsed < maxWait && !state.shouldStop) {
-      await sleepInterruptible(step);
-      elapsed += step;
+      await sleepInterruptible(SCROLL_POLL_STEP_MS);
+      elapsed += SCROLL_POLL_STEP_MS;
 
       const hasNew = findSavedPostCards().some((card) => !processedCards.has(card));
       if (hasNew) return true;
@@ -701,7 +706,7 @@
         }
 
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        await sleepInterruptible(300);
+        await sleepInterruptible(PRE_CLICK_SCROLL_DELAY_MS);
         if (state.shouldStop) break;
 
         const overflowBtn = findOverflowButton(card);
